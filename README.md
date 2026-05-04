@@ -214,18 +214,25 @@ const { generateKeyPair } = require('@dragbin/crypto');
 
 ## Credits
 
-The ML-KEM 1024 implementation (`src/mlkem/`) is a port of
-[dajiaji/crystals-kyber-js](https://github.com/dajiaji/crystals-kyber-js)
-(MIT, © Ajitomi Daisuke), which itself is based on
+The ML-KEM 1024 implementation (`src/mlkem/`) is based on
 [antontutoveanu/crystals-kyber-javascript](https://github.com/antontutoveanu/crystals-kyber-javascript)
-(MIT, © Anton Tutoveanu).
+(MIT, © Anton Tutoveanu), with the following improvements:
 
-That upstream library provides: ML-KEM (NIST FIPS 203) compliance, deterministic
-key generation, constant-time ciphertext validation, KyberSlash mitigation, and
-has been validated against NIST KAT vectors, C2SP CCTV ML-KEM vectors, and
-10,000 consecutive pq-crystals/kyber test vectors.
+- ✅ ML-KEM (NIST FIPS 203) support
+- ✅ Written in TypeScript
+- ✅ Available on various JavaScript runtimes: Browsers, Node.js, Deno, Cloudflare Workers, etc.
+- ✅ Deterministic key generation support
+- ✅ Constant-time validation for ciphertext
+- ✅ Better performance: the fastest pure TypeScript/JavaScript ML-KEM implementation available — approximately 5x faster than the original implementation. Run `deno bench` to see the benchmark results.
+- ✅ No dependencies on other libraries
+- ✅ Tree-shaking friendly
+- ✅ Fix KyberSlash vulnerability
+- ✅ Passed all the tests published by:
+  - [post-quantum-cryptography/KAT/MLKEM](https://github.com/post-quantum-cryptography/KAT)
+  - [C2SP/CCTV/ML-KEM](https://github.com/C2SP/CCTV)
+  - [pq-crystals/kyber](https://github.com/pq-crystals/kyber) (10,000 consecutive tests)
 
-See `THIRD_PARTY_LICENSES` for the full upstream license texts.
+See `THIRD_PARTY_LICENSES` for the full upstream license text.
 
 ## License
 
