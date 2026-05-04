@@ -1,0 +1,232 @@
+# @dragbin/crypto
+
+Zero-dependency file encryption library combining ML-KEM 1024 post-quantum key encapsulation, Argon2id password hashing, and AES-GCM-256 symmetric encryption.
+
+## Features
+
+- **Post-Quantum Secure**: ML-KEM 1024 (NIST FIPS 203, Level 5 — ~256-bit equivalent security)
+- **Memory-Hard Password Hashing**: Argon2id with 64 MB memory requirement (GPU-resistant)
+- **Chunked File Encryption**: AES-GCM-256 with per-chunk IVs for files of any size
+- **Password-Protected Keys**: Secure private key storage encrypted with Argon2id-derived keys
+- **Zero Runtime Dependencies**: All cryptographic primitives included — no external packages required
+- **Universal**: Works in Node.js 18+, modern browsers, and other Web Crypto API environments
+- **TypeScript**: Full type definitions included
+- **Dual ESM/CJS**: Works with both `import` and `require`
+
+## Installation
+
+```bash
+npm install @dragbin/crypto
+```
+
+## Quick Start
+
+```typescript
+import {
+  generateKeyPair,
+  encryptFile,
+  decryptFile,
+  encryptPrivateKey,
+} from '@dragbin/crypto';
+
+// 1. Generate an ML-KEM 1024 key pair
+const { publicKey, privateKey } = await generateKeyPair();
+
+// 2. Encrypt the private key with a password (for secure storage)
+const { encryptedPrivateKey, salt, iv } = await encryptPrivateKey(privateKey, 'mySecurePassword');
+
+// 3. Encrypt a file
+const fileData = new Uint8Array([...]); // your file bytes
+const { encryptedData } = await encryptFile(fileData, publicKey);
+
+// 4. Decrypt the file later
+const decryptedFile = await decryptFile(encryptedData, 'mySecurePassword', encryptedPrivateKey, salt, iv);
+```
+
+## API Reference
+
+### Key Generation
+
+#### `generateKeyPair()`
+
+Generates an ML-KEM 1024 key pair.
+
+```typescript
+const { publicKey, privateKey } = await generateKeyPair();
+// publicKey: Uint8Array (1568 bytes)
+// privateKey: Uint8Array (3168 bytes)
+```
+
+### File Encryption
+
+#### `encryptFile(file, publicKey)`
+
+Encrypts a file using the ML-KEM public key.
+
+**Parameters:**
+- `file: Uint8Array` — File data to encrypt
+- `publicKey: Uint8Array` — ML-KEM public key (1568 bytes)
+
+**Returns:**
+```typescript
+{
+  encryptedData: Uint8Array;            // Complete encrypted file
+  kyberEncryptedSessionKey: Uint8Array; // KEM ciphertext (stored in the file header)
+}
+```
+
+**Example:**
+```typescript
+const { encryptedData } = await encryptFile(fileData, publicKey);
+// Upload encryptedData to storage
+```
+
+### File Decryption
+
+#### `decryptFile(encryptedData, password, encryptedPrivateKey, salt, iv)`
+
+Decrypts an encrypted file.
+
+**Parameters:**
+- `encryptedData: Uint8Array` — Encrypted file from `encryptFile()`
+- `password: string` — Password to decrypt the private key
+- `encryptedPrivateKey: Uint8Array` — Encrypted private key from `encryptPrivateKey()`
+- `salt: Uint8Array` — Salt from `encryptPrivateKey()` (16 bytes)
+- `iv: Uint8Array` — IV from `encryptPrivateKey()` (12 bytes)
+
+**Returns:** `Uint8Array` — Original file data
+
+### Private Key Protection
+
+#### `encryptPrivateKey(privateKey, password)`
+
+Encrypts an ML-KEM private key with a password for secure storage.
+
+**Parameters:**
+- `privateKey: Uint8Array` — ML-KEM private key (3168 bytes)
+- `password: string` — Password to protect the key
+
+**Returns:**
+```typescript
+{
+  encryptedPrivateKey: Uint8Array; // Encrypted key
+  salt: Uint8Array;                // 16 bytes — store alongside the encrypted key
+  iv: Uint8Array;                  // 12 bytes — store alongside the encrypted key
+}
+```
+
+#### `decryptPrivateKey(encryptedPrivateKey, password, salt, iv)`
+
+Decrypts a password-protected private key.
+
+**Returns:** `Uint8Array` — Original private key (3168 bytes)
+
+### Key Derivation
+
+#### `deriveKeyFromPassword(password, salt?)`
+
+Derives an AES-GCM-256 key from a password using Argon2id + HKDF.
+
+**Parameters:**
+- `password: string` — User password
+- `salt?: Uint8Array` — Optional salt; generated if not provided
+
+**Returns:**
+```typescript
+{
+  key: CryptoKey;   // AES-GCM-256 key
+  salt: Uint8Array; // 16 bytes
+}
+```
+
+### Utilities
+
+#### `generateSalt()`
+
+Generates a cryptographically secure 16-byte salt.
+
+```typescript
+const salt = generateSalt(); // Uint8Array (16 bytes)
+```
+
+## Security Design
+
+### Encryption flow
+
+```
+encryptFile(file, publicKey):
+  1. ML-KEM encap(publicKey) → { ciphertext, sharedSecret }
+  2. Import sharedSecret as AES-GCM-256 session key
+  3. Encrypt file in 1 KB chunks, each with its own random IV
+  4. Write 10 KB header (base64 ciphertext + version) + encrypted chunks
+```
+
+```
+decryptFile(encryptedData, password, encryptedPrivateKey, salt, iv):
+  1. Argon2id(password, salt) + HKDF → AES-GCM key
+  2. AES-GCM-decrypt(encryptedPrivateKey) → privateKey
+  3. ML-KEM decap(ciphertext, privateKey) → sharedSecret (session key)
+  4. AES-GCM-decrypt each chunk → reassemble file
+```
+
+### Cryptographic parameters
+
+| Primitive | Parameters |
+|-----------|-----------|
+| ML-KEM | 1024 (NIST Level 5, FIPS 203) |
+| Argon2id | 64 MB memory, 3 iterations, parallelism=4 |
+| AES-GCM | 256-bit key, 96-bit random IV per chunk |
+| HKDF | SHA-256 |
+
+### Encrypted file format
+
+```
+[0–10 KB]: JSON header (null-padded to 10 KB)
+  { "kyberEncryptedSessionKey": "<base64 KEM ciphertext>", "version": "1.0" }
+
+[10 KB+]: Encrypted chunks (repeated)
+  12 bytes  — IV
+   4 bytes  — encrypted chunk length (big-endian)
+   N bytes  — AES-GCM ciphertext (≤ 1 KB plaintext per chunk + 16-byte GCM tag)
+```
+
+### Best practices
+
+1. Use strong, unique passwords (12+ characters, mixed case, numbers, symbols)
+2. Store `salt` and `iv` alongside encrypted private keys — they are not secret
+3. Never store private keys unencrypted
+4. Always transmit encrypted data over HTTPS
+
+## Compatibility
+
+**Node.js:** 18 or higher (Web Crypto API required)
+
+**Browsers:** Any modern browser with Web Crypto API support (Chrome 60+, Firefox 57+, Safari 11+, Edge 79+)
+
+**Module formats:**
+```typescript
+// ESM
+import { generateKeyPair } from '@dragbin/crypto';
+
+// CommonJS
+const { generateKeyPair } = require('@dragbin/crypto');
+```
+
+## Credits
+
+The ML-KEM 1024 implementation (`src/mlkem/`) is a port of
+[dajiaji/crystals-kyber-js](https://github.com/dajiaji/crystals-kyber-js)
+(MIT, © Ajitomi Daisuke), which itself is based on
+[antontutoveanu/crystals-kyber-javascript](https://github.com/antontutoveanu/crystals-kyber-javascript)
+(MIT, © Anton Tutoveanu).
+
+That upstream library provides: ML-KEM (NIST FIPS 203) compliance, deterministic
+key generation, constant-time ciphertext validation, KyberSlash mitigation, and
+has been validated against NIST KAT vectors, C2SP CCTV ML-KEM vectors, and
+10,000 consecutive pq-crystals/kyber test vectors.
+
+See `THIRD_PARTY_LICENSES` for the full upstream license texts.
+
+## License
+
+MIT — Copyright (c) 2026 Dragbin
