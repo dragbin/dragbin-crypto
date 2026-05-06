@@ -197,6 +197,45 @@ decryptFile(encryptedData, password, encryptedPrivateKey, salt, iv):
 3. Never store private keys unencrypted
 4. Always transmit encrypted data over HTTPS
 
+## Security Assessment
+
+### Test coverage
+
+Verified via `npm test` — **32/32 tests pass** across 6 suites:
+
+| Suite | Tests | Focus |
+|-------|-------|-------|
+| `kat.test.ts` | 3 | NIST KAT vectors for ML-KEM 1024 (FIPS 203 compliance) |
+| `keyGeneration.test.ts` | 3 | Key pair size, uniqueness, determinism guarantees |
+| `argon2.test.ts` | 6 | Argon2id parameters, salt handling, derivation correctness |
+| `encryption.test.ts` | 5 | File encryption, header format, chunk integrity |
+| `decryption.test.ts` | 7 | Round-trip, wrong-password rejection, malformed input |
+| `integration.test.ts` | 8 | 100 KB / 1 MB files, ciphertext non-leakage, byte-level tamper detection, password rotation |
+
+### Threat model
+
+| Threat | Mitigation |
+|--------|-----------|
+| Quantum adversary (Shor's algorithm) | ML-KEM 1024 — NIST Level 5, ~256-bit post-quantum security |
+| Password brute-force / GPU cracking | Argon2id — 64 MB memory, 3 iterations, parallelism=4 (memory-hard, GPU-resistant) |
+| Ciphertext tampering | AES-GCM 16-byte authentication tag per chunk — tamper detection verified by integration tests |
+| IV reuse | Fresh 96-bit random IV per chunk via Web Crypto `getRandomValues` |
+| Plaintext leakage in ciphertext | Verified — integration test scans ciphertext for plaintext byte patterns |
+| Private key theft at rest | Encrypted with AES-GCM key derived from password via Argon2id + HKDF-SHA256 |
+| Wrong-password / forged key acceptance | AES-GCM auth-tag failure raises before ML-KEM decap is attempted |
+| Side-channel (KyberSlash) | Upstream `crystals-kyber-js` includes constant-time ciphertext validation and KyberSlash patch |
+| Supply-chain risk | Zero runtime dependencies — all primitives bundled |
+
+### Cryptographic provenance
+
+- **ML-KEM 1024** — port of [`dajiaji/crystals-kyber-js`](https://github.com/dajiaji/crystals-kyber-js); validated against NIST KAT, C2SP CCTV ML-KEM vectors, and 10,000 consecutive `pq-crystals/kyber` test vectors.
+- **AES-GCM-256, HKDF-SHA256, `getRandomValues`** — provided by the platform Web Crypto API (Node ≥18, modern browsers).
+- **Argon2id** — bundled WASM build; parameters meet OWASP 2024 password-storage guidance for memory-hard KDFs.
+
+### Reporting vulnerabilities
+
+Email security issues to the maintainers privately. Do not file public GitHub issues for suspected vulnerabilities.
+
 ## Compatibility
 
 **Node.js:** 18 or higher (Web Crypto API required)
