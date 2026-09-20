@@ -70,10 +70,12 @@ export function base64ToBytes(base64: string): Uint8Array {
 
 /**
  * Combine multiple Uint8Array instances into one
+ * Takes an array rather than rest parameters: spreading one argument per
+ * file chunk overflows the engine's argument limit on large files.
  * @param arrays - Arrays to combine
  * @returns Combined array
  */
-export function concatUint8Arrays(...arrays: Uint8Array[]): Uint8Array {
+export function concatUint8Arrays(arrays: Uint8Array[]): Uint8Array {
   const totalLength = arrays.reduce((sum, arr) => sum + arr.length, 0);
   const result = new Uint8Array(totalLength);
   let offset = 0;
@@ -101,8 +103,8 @@ export function numberToBytes(num: number): Uint8Array {
 /**
  * Read a big-endian 4-byte number
  * @param bytes - 4-byte array
- * @returns Number
+ * @returns Number (unsigned)
  */
 export function bytesToNumber(bytes: Uint8Array): number {
-  return (bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
+  return ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
 }

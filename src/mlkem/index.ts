@@ -5,6 +5,7 @@
  */
 import { mlKemKeyGenInternal, mlKemEncapsInternal, mlKemDecaps } from './kem.js';
 import { MlKemError } from './errors.js';
+import { CT_BYTES, SK_BYTES } from './constants.js';
 import type { MlKemInterface } from './types.js';
 
 async function getRandom(n: number): Promise<Uint8Array> {
@@ -48,6 +49,11 @@ class MlKem1024 implements MlKemInterface {
   }
 
   decap(ct: Uint8Array, sk: Uint8Array): Uint8Array {
+    // FIPS 203 §7.3 input checks. Without the ciphertext length check the
+    // re-encryption comparison only covers the bytes supplied, so padded or
+    // truncated ciphertexts decapsulate to the real shared secret.
+    if (ct.length !== CT_BYTES) throw new MlKemError(`ciphertext must be ${CT_BYTES} bytes`);
+    if (sk.length !== SK_BYTES) throw new MlKemError(`decapsulation key must be ${SK_BYTES} bytes`);
     return mlKemDecaps(ct, sk);
   }
 }

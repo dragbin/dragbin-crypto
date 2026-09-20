@@ -4,7 +4,7 @@
 
 import { decryptWithKyber } from './kyber.js';
 import { deriveKeyFromPassword } from './keyDerivation.js';
-import { base64ToBytes, bytesToNumber } from './utils.js';
+import { base64ToBytes, bytesToNumber, concatUint8Arrays } from './utils.js';
 
 /**
  * Fixed size for metadata header (10 KB)
@@ -174,14 +174,5 @@ export async function decryptFile(
   }
 
   // Step 5: Combine all decrypted chunks
-  const totalLength = decryptedChunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  const result = new Uint8Array(totalLength);
-  let resultOffset = 0;
-
-  for (const chunk of decryptedChunks) {
-    result.set(chunk, resultOffset);
-    resultOffset += chunk.length;
-  }
-
-  return result;
+  return concatUint8Arrays(decryptedChunks);
 }

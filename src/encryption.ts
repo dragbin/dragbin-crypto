@@ -112,14 +112,14 @@ export async function encryptFile(
     const encryptedChunkBytes = new Uint8Array(encryptedChunk);
     const lengthBytes = numberToBytes(encryptedChunkBytes.length);
 
-    const formattedChunk = concatUint8Arrays(iv, lengthBytes, encryptedChunkBytes);
+    const formattedChunk = concatUint8Arrays([iv, lengthBytes, encryptedChunkBytes]);
     encryptedChunks.push(formattedChunk);
 
     offset = chunkEnd;
   }
 
   // Combine metadata + encrypted chunks
-  const encryptedData = concatUint8Arrays(paddedMetadata, ...encryptedChunks);
+  const encryptedData = concatUint8Arrays([paddedMetadata, ...encryptedChunks]);
 
   return {
     encryptedData,
