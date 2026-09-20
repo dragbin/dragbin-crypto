@@ -7,6 +7,24 @@ Entries are ordered newest-first within each release.
 
 ---
 
+## [Unreleased]
+
+### Security
+
+- **File format 1.1 — chunk authentication.** Each AES-GCM chunk now authenticates its index and a final-chunk flag as additional data (`chunkAAD` in `src/utils.ts`). Format 1.0 encrypted every chunk independently, so chunks could be reordered, duplicated, dropped, or truncated (including stripping every chunk to yield an "empty" file) and `decryptFile` returned the altered plaintext without error. `encryptFile` now writes `"version": "1.1"` and always emits at least one chunk; `decryptFile` rejects a 1.1 file with no chunks. **Compatibility:** 1.0 files still decrypt (any version other than `1.1` takes the legacy path), but 1.1 files cannot be read by earlier releases — upgrade every consumer before writing new files. Rewriting a 1.1 header to 1.0 fails authentication.
+- **ML-KEM decapsulation input checks (FIPS 203 §7.3).** `decap` rejects ciphertexts that are not 1568 bytes and keys that are not 3168 bytes. Previously the re-encryption comparison only covered the bytes supplied, so zero-padded ciphertexts (always) and truncated ones (often) decapsulated to the real shared secret.
+
+### Fixed
+
+- `encryptFile` threw `RangeError: Maximum call stack size exceeded` on files above roughly 120 MB (lower in browsers): `concatUint8Arrays` spread one argument per 1 KB chunk. It now takes an array.
+- `bytesToNumber` returned a negative number when the high bit was set, bypassing the "incomplete chunk" bounds check in `decryptFile`.
+
+### Tests
+
+- `test/hardening.test.ts`: regression tests for all of the above, including a hand-built 1.0 file to pin backward compatibility. 40/40 tests pass.
+
+---
+
 ## [1.0.0] — 2026-04-26
 
 ### ML-KEM Implementation Rewrite — Original Authorship

@@ -4,7 +4,7 @@
 
 import { decryptWithKyber } from './kyber.js';
 import { deriveKeyFromPassword } from './keyDerivation.js';
-import { base64ToBytes, bytesToNumber, concatUint8Arrays } from './utils.js';
+import { base64ToBytes, bytesToNumber, concatUint8Arrays, chunkAAD } from './utils.js';
 
 /**
  * Fixed size for metadata header (10 KB)
@@ -143,8 +143,14 @@ export async function decryptFile(
   );
 
   // Step 4: Decrypt file chunks
+  // Format 1.1 authenticates each chunk's index and final flag. Anything else
+  // is treated as legacy 1.0 (no additional data) so existing files still
+  // decrypt. Rewriting a 1.1 header to 1.0 cannot strip the protection: the
+  // tags were computed over the additional data and fail without it.
+  const authenticated = metadata.version === '1.1';
   const decryptedChunks: Uint8Array[] = [];
   let offset = METADATA_SIZE;
+  let index = 0;
 
   while (offset < encryptedData.length) {
     if (offset + 12 > encryptedData.length) {
@@ -165,12 +171,18 @@ export async function decryptFile(
     const encryptedChunk = encryptedData.subarray(offset, offset + chunkLength);
     offset += chunkLength;
 
-    const decryptedChunk = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: chunkIv as any },
-      sessionKey,
-      encryptedChunk as any,
-    );
+    const params: AesGcmParams = { name: 'AES-GCM', iv: chunkIv as any };
+    if (authenticated) {
+      params.additionalData = chunkAAD(index++, offset === encryptedData.length) as any;
+    }
+
+    const decryptedChunk = await crypto.subtle.decrypt(params, sessionKey, encryptedChunk as any);
     decryptedChunks.push(new Uint8Array(decryptedChunk));
+  }
+
+  // encryptFile (1.1) always writes at least one chunk, even for an empty file
+  if (authenticated && index === 0) {
+    throw new Error('Invalid encrypted file: no chunks');
   }
 
   // Step 5: Combine all decrypted chunks

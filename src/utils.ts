@@ -101,6 +101,18 @@ export function numberToBytes(num: number): Uint8Array {
 }
 
 /**
+ * AES-GCM additional authenticated data for a file chunk (format 1.1+)
+ * Binds each chunk to its position and marks the final chunk, so reordered,
+ * duplicated, dropped, or truncated chunks fail authentication.
+ * @param index - Zero-based chunk index
+ * @param isLast - Whether this is the final chunk of the file
+ * @returns [Index (4 bytes, big-endian)][Final flag (1 byte)]
+ */
+export function chunkAAD(index: number, isLast: boolean): Uint8Array {
+  return concatUint8Arrays([numberToBytes(index), new Uint8Array([isLast ? 1 : 0])]);
+}
+
+/**
  * Read a big-endian 4-byte number
  * @param bytes - 4-byte array
  * @returns Number (unsigned)

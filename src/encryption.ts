@@ -10,6 +10,7 @@ import {
   concatUint8Arrays,
   numberToBytes,
   bytesToBase64,
+  chunkAAD,
 } from './utils.js';
 import type { EncryptedFile, EncryptedPrivateKey, KyberKeyPair } from './types.js';
 
@@ -44,7 +45,8 @@ async function generateSessionKey(): Promise<CryptoKey> {
  * 1. Generate random AES-GCM session key
  * 2. Encrypt session key with Kyber public key
  * 3. Split file into 1KB chunks
- * 4. Encrypt each chunk with AES-GCM (random IV per chunk)
+ * 4. Encrypt each chunk with AES-GCM (random IV per chunk; chunk index and
+ *    final-chunk flag bound as additional authenticated data)
  * 5. Prepend 10KB metadata header containing encrypted session key
  *
  * @param file - File data to encrypt
@@ -79,7 +81,7 @@ export async function encryptFile(
   // Create metadata
   const metadata = {
     kyberEncryptedSessionKey: bytesToBase64(kyberEncryptedSessionKey),
-    version: '1.0',
+    version: '1.1', // 1.1: chunks authenticate their index + final flag (see chunkAAD)
   };
 
   const metadataString = JSON.stringify(metadata);
@@ -92,8 +94,11 @@ export async function encryptFile(
   // Encrypt file in chunks
   const encryptedChunks: Uint8Array[] = [];
   let offset = 0;
+  let index = 0;
 
-  while (offset < file.length) {
+  // do-while: an empty file still emits one (empty) final chunk, so a file
+  // with every chunk stripped is distinguishable from a genuinely empty one.
+  do {
     // Get chunk
     const chunkEnd = Math.min(offset + CHUNK_SIZE, file.length);
     const chunk = file.subarray(offset, chunkEnd);
@@ -101,9 +106,13 @@ export async function encryptFile(
     // Generate random IV
     const iv = generateIV();
 
-    // Encrypt chunk
+    // Encrypt chunk, authenticating its position and whether it is the last
     const encryptedChunk = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv: iv as any },
+      {
+        name: 'AES-GCM',
+        iv: iv as any,
+        additionalData: chunkAAD(index++, chunkEnd === file.length) as any,
+      },
       sessionKey,
       chunk as any,
     );
@@ -116,7 +125,7 @@ export async function encryptFile(
     encryptedChunks.push(formattedChunk);
 
     offset = chunkEnd;
-  }
+  } while (offset < file.length);
 
   // Combine metadata + encrypted chunks
   const encryptedData = concatUint8Arrays([paddedMetadata, ...encryptedChunks]);

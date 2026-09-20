@@ -464,18 +464,21 @@ The shared secret bytes are imported directly as an AES-256 key. No additional k
 The KEM ciphertext is base64-encoded and serialized as a JSON object:
 
 ```json
-{"kyberEncryptedSessionKey":"<base64 of 1568 bytes>","version":"1.0"}
+{"kyberEncryptedSessionKey":"<base64 of 1568 bytes>","version":"1.1"}
 ```
 
 This JSON string is UTF-8 encoded and written into a fixed 10 240-byte (10 KB) buffer, zero-padded to fill the remainder. The fixed size means the encrypted content always starts at byte offset 10 240, regardless of the JSON string length.
 
 **Step 4 — Encrypt file chunks:**
 
-The file is processed in 1 024-byte chunks. For each chunk:
+The file is processed in 1 024-byte chunks. An empty file still produces one (empty) chunk. For each chunk:
 
 1. `crypto.getRandomValues` generates a fresh 12-byte IV
-2. `crypto.subtle.encrypt({ name: 'AES-GCM', iv }, sessionKey, chunk)` produces the ciphertext (plaintext length + 16 bytes for the GCM authentication tag)
-3. The chunk is serialized as: `[12 bytes IV] [4 bytes big-endian length] [N bytes ciphertext]`
+2. `chunkAAD(index, isLast)` builds 5 bytes of additional authenticated data: `[4 bytes big-endian chunk index] [1 byte final flag: 1 for the last chunk, else 0]`
+3. `crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, sessionKey, chunk)` produces the ciphertext (plaintext length + 16 bytes for the GCM authentication tag)
+4. The chunk is serialized as: `[12 bytes IV] [4 bytes big-endian length] [N bytes ciphertext]`
+
+The additional data is not stored — the decryptor recomputes it from the chunk's position. This binds every chunk to its index and marks the end of the file, so reordering, duplicating, dropping, truncating, or appending chunks fails GCM authentication. (Format 1.0 had no additional data and could not detect these.)
 
 **Step 5 — Concatenate output:**
 
@@ -502,7 +505,7 @@ The steps are:
 3. Decrypt `encPrivKey` with AES-GCM using `iv` → 3168-byte ML-KEM private key
 4. Run ML-KEM decapsulation: `kyberDecapsulate(kyberEncryptedSessionKey, privateKey)` → 32-byte shared secret
 5. Import the shared secret as an AES-GCM decryption key
-6. Walk the chunk stream starting at offset 10 240: for each chunk, read `[12-byte IV] [4-byte length] [ciphertext]`, decrypt with AES-GCM
+6. Walk the chunk stream starting at offset 10 240: for each chunk, read `[12-byte IV] [4-byte length] [ciphertext]`, decrypt with AES-GCM. For `"version": "1.1"` the additional data is `chunkAAD(index, chunkEndsAtEOF)` and a file with zero chunks is rejected; any other version is decrypted as legacy 1.0 with no additional data
 7. Concatenate all decrypted chunks
 
 If any AES-GCM authentication tag fails, `crypto.subtle.decrypt` throws and decryption stops. No partial plaintext is returned.
@@ -520,7 +523,7 @@ Offset          Size        Content
                             UTF-8 JSON:
                             {
                               "kyberEncryptedSessionKey": "<base64>",
-                              "version": "1.0"
+                              "version": "1.1"
                             }
                             Remaining bytes are 0x00.
 
@@ -532,12 +535,14 @@ Offset          Size        Content
     + 12             4        Encrypted chunk length (big-endian uint32)
     + 16             M        AES-GCM ciphertext
                               = plaintext (≤ 1024 bytes) + 16-byte GCM tag
+                              Additional data (not stored, version 1.1):
+                              chunk index (big-endian uint32) + final flag (1 byte)
 ────────────────────────────────────────────────────────────────
 ```
 
 The base64-encoded KEM ciphertext in the metadata header encodes 1568 bytes, which expands to approximately 2092 base64 characters. The JSON header comfortably fits within the 10 240-byte limit.
 
-The minimum valid file size is 10 240 bytes (empty file: metadata only, no chunks). A 1-byte file produces one chunk of 1 + 16 = 17 bytes ciphertext, total 10 240 + 12 + 4 + 17 = 10 273 bytes.
+The minimum valid file size is 10 240 + 12 + 4 + 16 = 10 272 bytes (empty file: one chunk holding only the GCM tag). Legacy 1.0 files encoded an empty file as the 10 240-byte header alone. A 1-byte file produces one chunk of 1 + 16 = 17 bytes ciphertext, total 10 240 + 12 + 4 + 17 = 10 273 bytes.
 
 ---
 
