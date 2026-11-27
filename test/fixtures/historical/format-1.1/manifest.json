@@ -1,0 +1,49 @@
+{
+  "warning": "PUBLIC TEST SECRETS. Deterministic fixture randomness is unsafe for real data.",
+  "sourceCommit": "232e52413647d51ad27021a5ec1db87a39e4c70d",
+  "sourceArchiveSha256": "2a05c8bdd3817e2d1895393d94718a60f59a942fa37a0659f954c323b27d5dfb",
+  "formatVersion": "1.1",
+  "password": "PUBLIC TEST ONLY: historical DragBin pāssword🔐",
+  "artifacts": {
+    "publicKey": {
+      "file": "public-key.bin",
+      "length": 1568,
+      "sha256": "184e082c55880b13a0f411d4ea5cb9e5d290e8291431db6e377f989b4d129adf"
+    },
+    "privateKey": {
+      "file": "private-key.bin",
+      "length": 3168,
+      "sha256": "de2b304297db5af67d26f17027d4b256a7e1140e2c693d26727b258184801932"
+    },
+    "encryptedPrivateKey": {
+      "file": "encrypted-private-key.bin",
+      "length": 3184,
+      "sha256": "cb118b1d442c97c3353c39b4085420c5aff91a079106bfe6ab1350042a1b37ac"
+    },
+    "salt": {
+      "file": "salt.bin",
+      "length": 16,
+      "sha256": "d384959f1186af6a32e631909796fb458ca176ef44d71d521fb5fd17361c64e2"
+    },
+    "iv": {
+      "file": "iv.bin",
+      "length": 12,
+      "sha256": "5fd71a9e17c2bd4daaa4ec93d3da48d3b4ad98418cb8d56a697e8d888711be41"
+    },
+    "plaintext": {
+      "file": "plaintext.bin",
+      "length": 1025,
+      "sha256": "15b5bbecf752ad00e85ff42843b5dce9df388bc38ab97cf06e528727f5937413"
+    },
+    "encryptedFile": {
+      "file": "file.bin",
+      "length": 11329,
+      "sha256": "a6c18beb48e9f4b86c7d1c8a498b4b984f55adec72f67b0a78bd79c39f3974ec"
+    },
+    "encryptedEmptyFile": {
+      "file": "empty-file.bin",
+      "length": 10272,
+      "sha256": "889c361b517f9ca62550d0630b2b5142dd7b7b69dc23845cd8ee2e1c7531500d"
+    }
+  }
+}
