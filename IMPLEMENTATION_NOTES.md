@@ -1,5 +1,7 @@
 # Implementation Notes
 
+> Historical debugging notes. Test counts and production-readiness statements below describe earlier work, not current security evidence. See [validation](docs/VALIDATION.md) and [provenance](docs/PROVENANCE.md). This library has not established independent audit or whole-product E2E validation.
+
 ## Critical Bug Fix
 
 ### Issue: Kyber KEM vs Public Key Encryption
@@ -57,7 +59,7 @@ const sessionKey = await crypto.subtle.importKey('raw', secret, {name: 'AES-GCM'
 - Kyber1024 (NIST Level 5 security, ~256-bit equivalent)
 - Properly implemented as KEM, not PKE
 
-✅ **Production Ready**
+**Historical packaging checks (not production approval)**
 - Full TypeScript support
 - Dual ESM/CJS builds
 - Comprehensive test coverage

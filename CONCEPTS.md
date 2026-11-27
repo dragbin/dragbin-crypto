@@ -126,13 +126,13 @@ Key generation builds a 4×4 matrix **A** whose entries are uniformly random pol
 
 Multiplying two degree-255 polynomials naively requires O(*n*²) = 65,536 coefficient multiplications. The Number Theoretic Transform is the analogue of the Fast Fourier Transform for modular arithmetic: it converts polynomial multiplication to O(*n* log *n*) operations.
 
-The NTT works because *q* = 3329 is chosen so that a primitive 512th root of unity exists modulo *q*. This allows the 256-coefficient polynomial to be decomposed into 128 independent degree-1 polynomial multiplications in the NTT domain.
+Modulo *q* = 3329, a primitive 256th root of unity exists because 256 divides *q* - 1 = 3328. A primitive 512th root does not exist because 512 does not divide 3328. As a result, X^256 + 1 splits into 128 quadratic factors rather than 256 linear factors. ML-KEM uses an incomplete NTT: each component is a degree-1 polynomial modulo one quadratic factor.
 
 **Forward NTT** (`ntt` in `poly.ts`): Cooley-Tukey butterfly, 7 layers, input in standard order, output in bit-reversed order. Uses precomputed `NTT_ZETAS` (powers of the primitive root).
 
 **Inverse NTT** (`nttInverse` in `poly.ts`): Gentleman-Sande butterfly, 7 layers, input in bit-reversed order, output in standard order. Uses precomputed `NTT_ZETAS_INV`. A final scaling step multiplies every coefficient by `NTT_ZETAS_INV[127]` = 1441 to complete the normalization.
 
-**Pointwise multiplication in the NTT domain** (`polyBaseMulMontgomery` in `poly.ts`): because the quotient is X^256 + 1 rather than X^256 - 1, the NTT domain contains 128 pairs of degree-1 factors. Each pair multiplies as `(a0 + a1·X)(b0 + b1·X) mod (X² - zeta)`, which is `baseMul` in the code.
+**Pointwise multiplication in the NTT domain** (`polyBaseMulMontgomery` in `poly.ts`): multiply the two degree-1 residues in each of the 128 components as `(a0 + a1·X)(b0 + b1·X) mod (X² - zeta)`, which is `baseMul` in the code.
 
 ---
 
@@ -582,13 +582,13 @@ The port is direct — the algorithmic structure, constant tables (`NTT_ZETAS`, 
 
 **Memory-hard password protection.** Argon2id with 64 MB memory and 3 iterations makes brute-force attacks against the password-protected private key expensive on both CPUs and GPUs. Each candidate password requires 64 MB of unique memory allocation per attempt.
 
-**Authenticated encryption.** AES-GCM's 128-bit authentication tag is verified before any plaintext is released. If any byte of an encrypted chunk is modified in storage or transit, decryption returns an error. There is no unauthenticated plaintext path.
+**Authenticated encryption.** AES-GCM's 128-bit authentication tag is verified before any plaintext is released. If any byte of an encrypted chunk is modified in storage or transit, decryption returns an error. Format 1.1 additionally authenticates order and completion. Explicit legacy reads cannot establish order or completeness; do not use their result as authenticated evidence of a whole file.
 
 **IND-CCA2 security / implicit rejection.** During decapsulation (`mlKemDecaps`), the implementation re-encrypts the decrypted message and compares the result to the submitted ciphertext in constant time. If they do not match — because the ciphertext was malformed or crafted by an attacker — the function returns a pseudorandom key derived from the implicit rejection value `z` (stored in the private key) rather than signaling failure. An adversary submitting malformed ciphertexts learns nothing about whether decapsulation succeeded, because both paths return opaque 32-byte outputs.
 
-**No timing side-channel in decapsulation.** `ctEqual` processes every byte of both ciphertext arrays unconditionally with `|=` accumulation, and `ctSelect` uses bitmasking rather than branching. JavaScript JIT engines can in principle reintroduce branches; this is an inherent limitation of software constant-time implementations in managed-runtime languages.
+**Side-channel limitations.** `ctEqual` processes every byte of both ciphertext arrays unconditionally with `|=` accumulation, and `ctSelect` uses bitmasking rather than branching. JavaScript JIT engines can in principle reintroduce branches; this is an inherent limitation of software constant-time implementations in managed-runtime languages.
 
-**Zero runtime npm dependencies.** All ML-KEM arithmetic is pure TypeScript. Argon2id runs via a bundled WASM binary (`src/wasm/argon2.wasm.js`). AES-GCM and HKDF use the platform Web Crypto API. There are no third-party runtime dependencies to audit or update for security patches.
+**Zero runtime npm dependencies.** All ML-KEM arithmetic is pure TypeScript. Argon2id runs via a bundled WASM binary (`src/wasm/argon2.wasm.js`). AES-GCM and HKDF use the platform Web Crypto API. Vendored third-party code still requires license notices, provenance tracking, review, and security updates. Zero npm runtime dependencies does not remove those obligations.
 
 ---
 

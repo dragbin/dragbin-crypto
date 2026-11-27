@@ -1,15 +1,23 @@
-# @dragbin/crypto
+# @dragbin/crypto — Post-Quantum File Encryption for JavaScript & TypeScript
 
-Zero-dependency file encryption library combining ML-KEM 1024 post-quantum key encapsulation, Argon2id password hashing, and AES-GCM-256 symmetric encryption.
+**Zero-dependency post-quantum file encryption library for Node.js and the browser.** Combines ML-KEM-1024 (NIST FIPS 203) key encapsulation, Argon2id password hashing, and AES-GCM-256 authenticated encryption into a client-side, zero-knowledge encryption pipeline.
+
+Built and maintained by **[DragBin](https://www.dragbin.com/)**. This repository contains a file-encryption library. Deployed clients may use different implementations and formats; passing this library's tests does not establish the security or compatibility of the complete cloud-storage product.
+
+> **Try it in production:** [DragBin — secure cloud storage & file sharing with post-quantum encryption](https://www.dragbin.com/) · 25 GB free · [Security architecture](https://www.dragbin.com/security/) · [Secure file sharing](https://www.dragbin.com/features/secure-file-sharing/)
+
+## Why post-quantum encryption?
+
+Classical key exchange (RSA, ECDH) is breakable by a sufficiently large quantum computer running Shor's algorithm. Encrypted data harvested today can be decrypted later — the "harvest now, decrypt later" attack. ML-KEM (formerly CRYSTALS-Kyber, standardized as NIST FIPS 203 in August 2024) replaces the key exchange with a lattice-based scheme that has no known quantum attack. This library uses ML-KEM-1024, the NIST Level 5 parameter set (~256-bit classical-equivalent security).
 
 ## Features
 
 - **Post-Quantum Secure**: ML-KEM 1024 (NIST FIPS 203, Level 5 — ~256-bit equivalent security)
 - **Memory-Hard Password Hashing**: Argon2id with 64 MB memory requirement (GPU-resistant)
-- **Chunked File Encryption**: AES-GCM-256 with per-chunk IVs for files of any size
+- **Chunked File Encryption**: AES-GCM-256 with authenticated chunk order and completion; buffered input and output require memory proportional to file size
 - **Password-Protected Keys**: Secure private key storage encrypted with Argon2id-derived keys
 - **Zero Runtime Dependencies**: All cryptographic primitives included — no external packages required
-- **Universal**: Works in Node.js 18+, modern browsers, and other Web Crypto API environments
+- **Web Crypto API**: Requires `globalThis.crypto`, WebAssembly, and modern JavaScript; see the validation report for tested runtimes
 - **TypeScript**: Full type definitions included
 - **Dual ESM/CJS**: Works with both `import` and `require`
 
@@ -83,7 +91,7 @@ const { encryptedData } = await encryptFile(fileData, publicKey);
 
 ### File Decryption
 
-#### `decryptFile(encryptedData, password, encryptedPrivateKey, salt, iv)`
+#### `decryptFile(encryptedData, password, encryptedPrivateKey, salt, iv, options?)`
 
 Decrypts an encrypted file.
 
@@ -93,6 +101,9 @@ Decrypts an encrypted file.
 - `encryptedPrivateKey: Uint8Array` — Encrypted private key from `encryptPrivateKey()`
 - `salt: Uint8Array` — Salt from `encryptPrivateKey()` (16 bytes)
 - `iv: Uint8Array` — IV from `encryptPrivateKey()` (12 bytes)
+- `options?: DecryptOptions` — `{ allowLegacy?: boolean }`, default `false`
+
+The default accepts authenticated format 1.1 only. For a record independently known to use legacy format 1.0, pass `{ allowLegacy: true }`. Never select this option from the uploaded file's untrusted header or retry it automatically after decryption fails. Legacy reads cannot verify chunk order, completeness, or whether an empty file was truncated. This stricter default is a breaking change; coordinate all consumers before releasing it. See [migration guidance](docs/VALIDATION.md).
 
 **Returns:** `Uint8Array` — Original file data
 
@@ -157,7 +168,7 @@ const salt = generateSalt(); // Uint8Array (16 bytes)
 encryptFile(file, publicKey):
   1. ML-KEM encap(publicKey) → { ciphertext, sharedSecret }
   2. Import sharedSecret as AES-GCM-256 session key
-  3. Encrypt file in 1 KB chunks, each with its own random IV
+   3. Encrypt file in 1 KB chunks, authenticating index and final flag, each with its own random IV
   4. Write 10 KB header (base64 ciphertext + version) + encrypted chunks
 ```
 
@@ -182,7 +193,7 @@ decryptFile(encryptedData, password, encryptedPrivateKey, salt, iv):
 
 ```
 [0–10 KB]: JSON header (null-padded to 10 KB)
-  { "kyberEncryptedSessionKey": "<base64 KEM ciphertext>", "version": "1.0" }
+  { "kyberEncryptedSessionKey": "<base64 KEM ciphertext>", "version": "1.1" }
 
 [10 KB+]: Encrypted chunks (repeated)
   12 bytes  — IV
@@ -197,20 +208,28 @@ decryptFile(encryptedData, password, encryptedPrivateKey, salt, iv):
 3. Never store private keys unencrypted
 4. Always transmit encrypted data over HTTPS
 
+## Development checks
+
+Use Node 22.12 or newer with global Web Crypto. From a clean checkout:
+
+```sh
+npm ci
+npm run verify
+npx playwright install chromium firefox webkit
+npm run test:browser:all
+node scripts/extract-wasm.js --check
+```
+
+Browser tests use a local HTTP ciphertext store, not the production DragBin
+service. Published-package smoke tests install the packed artifact into an
+isolated temporary consumer. See [validation and migration](docs/VALIDATION.md)
+for the tested boundary and release requirements.
+
 ## Security Assessment
 
 ### Test coverage
 
-Verified via `npm test` — **32/32 tests pass** across 6 suites:
-
-| Suite | Tests | Focus |
-|-------|-------|-------|
-| `kat.test.ts` | 3 | NIST KAT vectors for ML-KEM 1024 (FIPS 203 compliance) |
-| `keyGeneration.test.ts` | 3 | Key pair size, uniqueness, determinism guarantees |
-| `argon2.test.ts` | 6 | Argon2id parameters, salt handling, derivation correctness |
-| `encryption.test.ts` | 5 | File encryption, header format, chunk integrity |
-| `decryption.test.ts` | 7 | Round-trip, wrong-password rejection, malformed input |
-| `integration.test.ts` | 8 | 100 KB / 1 MB files, ciphertext non-leakage, byte-level tamper detection, password rotation |
+Run `npm test` for the current suite. The expanded suite covers ML-KEM input checks and five upstream vector records, independent Argon2id/HKDF expectations, SHA3/SHAKE comparisons against Node/OpenSSL, chunk boundaries, malformed input, explicit legacy reads, and password rotation. Packed-package and browser harness checks are separate commands. See [validation evidence](docs/VALIDATION.md) for results and untested boundaries.
 
 ### Threat model
 
@@ -220,27 +239,27 @@ Verified via `npm test` — **32/32 tests pass** across 6 suites:
 | Password brute-force / GPU cracking | Argon2id — 64 MB memory, 3 iterations, parallelism=4 (memory-hard, GPU-resistant) |
 | Ciphertext tampering | AES-GCM 16-byte authentication tag per chunk — tamper detection verified by integration tests |
 | IV reuse | Fresh 96-bit random IV per chunk via Web Crypto `getRandomValues` |
-| Plaintext leakage in ciphertext | Verified — integration test scans ciphertext for plaintext byte patterns |
+| Plaintext patterns in ciphertext | Representative tests scan known patterns; passing this check is not a proof of confidentiality |
 | Private key theft at rest | Encrypted with AES-GCM key derived from password via Argon2id + HKDF-SHA256 |
 | Wrong-password / forged key acceptance | AES-GCM auth-tag failure raises before ML-KEM decap is attempted |
-| Side-channel (KyberSlash) | Upstream `crystals-kyber-js` includes constant-time ciphertext validation and KyberSlash patch |
-| Supply-chain risk | Zero runtime dependencies — all primitives bundled |
+| Side channels | JavaScript execution is not proven constant-time; upstream results do not establish this port's side-channel properties |
+| Supply-chain risk | Vendored primitives still require attribution, provenance checks, review, and security updates |
 
 ### Cryptographic provenance
 
-- **ML-KEM 1024** — port of [`dajiaji/crystals-kyber-js`](https://github.com/dajiaji/crystals-kyber-js); validated against NIST KAT, C2SP CCTV ML-KEM vectors, and 10,000 consecutive `pq-crystals/kyber` test vectors.
-- **AES-GCM-256, HKDF-SHA256, `getRandomValues`** — provided by the platform Web Crypto API (Node ≥18, modern browsers).
-- **Argon2id** — bundled WASM build; parameters meet OWASP 2024 password-storage guidance for memory-hard KDFs.
+- **ML-KEM 1024** — current source identifies a port of [`antontutoveanu/crystals-kyber-javascript`](https://github.com/antontutoveanu/crystals-kyber-javascript), adapted to FIPS 203. Earlier history includes [`dajiaji/crystals-kyber-js`](https://github.com/dajiaji/crystals-kyber-js). Both attributions are retained. The local KAT suite has five upstream records; complete CCTV or 10,000-vector runs are not established here.
+- **AES-GCM-256, HKDF-SHA256, `getRandomValues`** — provided by platform Web Crypto; requires a tested runtime with global Web Crypto.
+- **Argon2id** — vendored `hash-wasm` 4.12.0 browser bundle, byte-matched against that package. See [provenance](docs/PROVENANCE.md) for hashes, notices, and reproduction limits.
 
 ### Reporting vulnerabilities
 
-Email security issues to the maintainers privately. Do not file public GitHub issues for suspected vulnerabilities.
+Email security issues to the maintainers privately. Do not file public GitHub issues for suspected vulnerabilities. See the [DragBin security architecture](https://www.dragbin.com/security/) for how these primitives are deployed in production.
 
 ## Compatibility
 
-**Node.js:** 18 or higher (Web Crypto API required)
+**Node.js:** global Web Crypto is required. The validation report records the tested Node version; a package engine range is not evidence that every runtime was exercised.
 
-**Browsers:** Any modern browser with Web Crypto API support (Chrome 60+, Firefox 57+, Safari 11+, Edge 79+)
+**Browsers:** require Web Crypto in a secure context and WebAssembly. Run `npm run test:browser` for the configured real-browser checks; older browser version claims have not been established.
 
 **Module formats:**
 ```typescript
@@ -251,27 +270,61 @@ import { generateKeyPair } from '@dragbin/crypto';
 const { generateKeyPair } = require('@dragbin/crypto');
 ```
 
+## FAQ
+
+### What is ML-KEM-1024?
+
+ML-KEM-1024 is the highest-security parameter set of the Module-Lattice-Based Key-Encapsulation Mechanism, standardized by NIST as FIPS 203 in August 2024. It was previously known as CRYSTALS-Kyber-1024. It provides NIST security Level 5 (roughly equivalent to AES-256) and is believed secure against both classical and quantum adversaries.
+
+### Is ML-KEM the same as Kyber?
+
+Effectively yes, with differences. ML-KEM is the NIST-standardized version of CRYSTALS-Kyber; FIPS 203 changed the key derivation and encoding details, so ML-KEM-1024 and Kyber-1024 are not wire-compatible. This library implements ML-KEM (FIPS 203) and is validated against the official NIST KAT vectors.
+
+### Why is ML-KEM combined with AES-GCM instead of used alone?
+
+ML-KEM is a key encapsulation mechanism, not a bulk cipher — it can only transport a shared secret, not encrypt arbitrary data. The standard pattern is KEM-DEM: ML-KEM encapsulates a 256-bit session key, and AES-GCM-256 encrypts the actual file with that key. AES-256 already has adequate post-quantum margin against Grover's algorithm, so the quantum-vulnerable part is only the key exchange.
+
+### Does this work in the browser?
+
+The package includes a browser ESM bundle. Symmetric operations use Web Crypto (`crypto.subtle`), ML-KEM uses TypeScript, and Argon2id uses bundled WASM. Runtime support must be verified with the browser tests; this repository does not establish compatibility with every browser, Deno, or Cloudflare Workers.
+
+### What is zero-knowledge encryption?
+
+Encryption where the service provider never holds the keys or the plaintext. The key is derived from the user's password on their own device via Argon2id, so the server stores only ciphertext it cannot decrypt. DragBin uses this model — see the [zero-knowledge architecture breakdown](https://www.dragbin.com/security/).
+
+### Why Argon2id instead of PBKDF2 or bcrypt?
+
+Argon2id won the Password Hashing Competition and is memory-hard: it requires 64 MB of RAM per guess in this configuration, which increases the cost of password guessing. Strong passwords and an appropriate threat model remain necessary. PBKDF2 is compute-hard only and parallelizes cheaply on GPUs. The parameters here (64 MB, 3 iterations, parallelism 4) meet OWASP 2024 password-storage guidance.
+
+### Is there a file size limit?
+
+Yes: practical limits depend on available memory and typed-array limits. Both APIs accept whole `Uint8Array` values and buffer chunks plus the final result. Memory grows with file size; this is not a streaming API. Chunk authentication detects ordering and completion changes in format 1.1.
+
+### Is this library audited?
+
+No independent third-party audit is established by this repository. Local tests include five upstream ML-KEM vector records, independent Argon2id/HKDF expectations, SHA3/SHAKE comparisons against Node/OpenSSL, and integration regressions. They do not establish FIPS validation, constant-time execution, or complete product security. See [validation evidence and limits](docs/VALIDATION.md).
+
+## Used in production
+
+DragBin maintains this library alongside its cloud-storage products. Integrating a library release requires separate client, backend, and migration verification:
+
+- [Secure file sharing with post-quantum encryption](https://www.dragbin.com/features/secure-file-sharing/) — password-protected links, expiry, view limits, geo restrictions
+- [Security architecture](https://www.dragbin.com/security/) — full zero-knowledge and metadata-protection design
+- [DragBin for Business](https://www.dragbin.com/business/) — team and enterprise deployments
+- [Engineering blog](https://www.dragbin.com/blog/) — deep dives on post-quantum cryptography and encrypted storage
+
 ## Credits
 
-The ML-KEM 1024 implementation (`src/mlkem/`) is based on
+The ML-KEM source is an attributed TypeScript port of
 [antontutoveanu/crystals-kyber-javascript](https://github.com/antontutoveanu/crystals-kyber-javascript)
-(MIT, © Anton Tutoveanu), with the following improvements:
+(MIT, © Anton Tutoveanu), adapted to FIPS 203. Repository history also includes
+[dajiaji/crystals-kyber-js](https://github.com/dajiaji/crystals-kyber-js)
+(MIT, © Ajitomi Daisuke). Argon2id is vendored from
+[hash-wasm](https://github.com/Daninet/hash-wasm) (MIT, © Dani Biró).
 
-- ✅ ML-KEM (NIST FIPS 203) support
-- ✅ Written in TypeScript
-- ✅ Available on various JavaScript runtimes: Browsers, Node.js, Deno, Cloudflare Workers, etc.
-- ✅ Deterministic key generation support
-- ✅ Constant-time validation for ciphertext
-- ✅ Better performance: the fastest pure TypeScript/JavaScript ML-KEM implementation available — approximately 5x faster than the original implementation. Run `deno bench` to see the benchmark results.
-- ✅ No dependencies on other libraries
-- ✅ Tree-shaking friendly
-- ✅ Fix KyberSlash vulnerability
-- ✅ Passed all the tests published by:
-  - [post-quantum-cryptography/KAT/MLKEM](https://github.com/post-quantum-cryptography/KAT)
-  - [C2SP/CCTV/ML-KEM](https://github.com/C2SP/CCTV)
-  - [pq-crystals/kyber](https://github.com/pq-crystals/kyber) (10,000 consecutive tests)
-
-See `THIRD_PARTY_LICENSES` for the full upstream license text.
+This repository is source-derived, not a clean-room implementation. Upstream
+benchmarks, audits, and broader test results are not claims about this port.
+See `THIRD_PARTY_LICENSES` and [provenance records](docs/PROVENANCE.md).
 
 ## License
 

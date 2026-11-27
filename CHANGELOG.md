@@ -9,9 +9,19 @@ Entries are ordered newest-first within each release.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `decryptFile` now accepts optional `DecryptOptions` as its sixth argument and rejects legacy format 1.0 by default. Use `{ allowLegacy: true }` only for independently known legacy records. Never retry automatically or infer this policy from the file header.
+- Supported Node runtime begins at 22.12 with global Web Crypto. Coordinate consumer upgrades before releasing these changes.
+
+### Validation and provenance
+
+- Added independent Argon2id/HKDF and SHA3/SHAKE checks, parser and ML-KEM validation regressions, meaningful password rotation, and explicit legacy compatibility tests. See `docs/VALIDATION.md` for the current evidence.
+- Corrected unsupported authorship, audit, runtime, and constant-memory claims; documented vendored hash-wasm provenance. Historical test counts below describe earlier snapshots, not current coverage.
+
 ### Security
 
-- **File format 1.1 — chunk authentication.** Each AES-GCM chunk now authenticates its index and a final-chunk flag as additional data (`chunkAAD` in `src/utils.ts`). Format 1.0 encrypted every chunk independently, so chunks could be reordered, duplicated, dropped, or truncated (including stripping every chunk to yield an "empty" file) and `decryptFile` returned the altered plaintext without error. `encryptFile` now writes `"version": "1.1"` and always emits at least one chunk; `decryptFile` rejects a 1.1 file with no chunks. **Compatibility:** 1.0 files still decrypt (any version other than `1.1` takes the legacy path), but 1.1 files cannot be read by earlier releases — upgrade every consumer before writing new files. Rewriting a 1.1 header to 1.0 fails authentication.
+- **File format 1.1 — chunk authentication.** Each AES-GCM chunk now authenticates its index and a final-chunk flag as additional data (`chunkAAD` in `src/utils.ts`). Format 1.0 encrypted every chunk independently, so chunks could be reordered, duplicated, dropped, or truncated (including stripping every chunk to yield an "empty" file) and `decryptFile` returned the altered plaintext without error. `encryptFile` now writes `"version": "1.1"` and always emits at least one chunk; `decryptFile` rejects a 1.1 file with no chunks. **Compatibility:** 1.0 requires explicit `{ allowLegacy: true }`; unknown versions are rejected. Strict defaults close a downgrade-plus-empty-file bypass. Legacy reads cannot authenticate completeness. Format 1.1 requires compatible readers; upgrade consumers before writing it.
 - **ML-KEM decapsulation input checks (FIPS 203 §7.3).** `decap` rejects ciphertexts that are not 1568 bytes and keys that are not 3168 bytes. Previously the re-encryption comparison only covered the bytes supplied, so zero-padded ciphertexts (always) and truncated ones (often) decapsulated to the real shared secret.
 
 ### Fixed
@@ -27,9 +37,9 @@ Entries are ordered newest-first within each release.
 
 ## [1.0.0] — 2026-04-26
 
-### ML-KEM Implementation Rewrite — Original Authorship
+### ML-KEM Implementation Port — Source Attribution
 
-**Context**: A code lineage audit proved that the original `src/mlkem/` was a 99.9% verbatim copy of `dajiaji/crystals-kyber-js` TypeScript: identical constants by MD5 hash, identical algorithm bodies, with only JSDoc comments removed. To establish original authorship, the entire ML-KEM implementation was rewritten from scratch by porting directly from `antontutoveanu/crystals-kyber-javascript` (the JavaScript source that dajiaji also used), with FIPS 203 adaptations applied independently.
+**Context**: A code lineage audit proved that the original `src/mlkem/` was a 99.9% verbatim copy of `dajiaji/crystals-kyber-js` TypeScript: identical constants by MD5 hash, identical algorithm bodies, with only JSDoc comments removed. The ML-KEM implementation was subsequently replaced by a direct port from `antontutoveanu/crystals-kyber-javascript` (the JavaScript source that dajiaji also used), with FIPS 203 adaptations applied independently.
 
 **Result**: 32/32 tests pass, including 3 NIST FIPS 203 KAT vector tests (keygen, encap, decap) against official vectors from `crystals-kyber-js/test/vectors/kat/kat_MLKEM_1024.rsp`. Attribution: antontutoveanu/crystals-kyber-javascript (MIT © Anton Tutoveanu). `THIRD_PARTY_LICENSES` updated accordingly.
 
@@ -153,7 +163,7 @@ A multi-agent audit compared `src/mlkem/` against `crystals-kyber-js/src/`. Verd
 - The attribution comment "based on antontutoveanu/crystals-kyber-javascript" was copied verbatim from dajiaji's own file — it was dajiaji's attribution for his own work, not an independent credit applied by Dragbin.
 - Only the ML-KEM-1024 variant was present (512/768 stripped); this makes the prior implementation a subset copy, not a reimplementation.
 
-**Legal note**: The MIT license permits this internal proprietary use — no legal violation occurred. The issue was attribution accuracy and authorship claim. The rewrite resolves this by creating genuinely original TypeScript from the same primary source.
+**Provenance correction (2026-10-29):** Porting another implementation remains source-derived work. This history does not establish clean-room development or a legal conclusion. Preserve applicable notices and accurately credit both the prior and current source lineage.
 
 ---
 
