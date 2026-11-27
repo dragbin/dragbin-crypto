@@ -44,6 +44,16 @@ export interface EncryptedPrivateKey {
   iv: Uint8Array;
 }
 
+/** Controls explicit reading of the unauthenticated legacy file format. */
+export interface DecryptOptions {
+  /**
+   * Allow format 1.0, which cannot authenticate chunk order or completeness.
+   * Use only for an explicitly identified legacy file or a migration flow.
+   * Never infer this option from the untrusted file header.
+   */
+  allowLegacy?: boolean;
+}
+
 /**
  * Metadata stored in the first 10KB of encrypted files
  */

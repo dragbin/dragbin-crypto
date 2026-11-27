@@ -80,7 +80,7 @@ describe('Chunk authentication (format 1.1)', () => {
     // Build a file exactly as encryptFile 1.0 did.
     const original = new Uint8Array(1500).map((_, i) => (i * 31) & 0xff);
     const { ciphertext, secret } = await kyberEncapsulate(publicKey);
-    const key = await crypto.subtle.importKey('raw', secret, { name: 'AES-GCM' }, false, ['encrypt']);
+    const key = await crypto.subtle.importKey('raw', new Uint8Array(secret), { name: 'AES-GCM' }, false, ['encrypt']);
 
     const header = new Uint8Array(METADATA_SIZE);
     header.set(
@@ -108,6 +108,7 @@ describe('Chunk authentication (format 1.1)', () => {
       encryptedPrivateKey,
       salt,
       iv,
+      { allowLegacy: true },
     );
     expect(decrypted).toEqual(original);
   });

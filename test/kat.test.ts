@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { createMlKem1024 } from '../src/mlkem/index.js';
 
-// NIST FIPS 203 ML-KEM-1024 Known Answer Test (KAT) vectors.
+// ML-KEM-1024 compatibility vectors imported through the upstream project.
 // Source: crystals-kyber-js/test/vectors/kat/kat_MLKEM_1024.rsp
-// These are the official NIST post-quantum KAT vectors in NIST .rsp format.
+// Five sample records do not represent a full validation suite or NIST certification.
 //
 // Field layout (per NIST spec):
 //   seed     = d || z  (64 bytes) — deterministic keygen seed
@@ -76,7 +76,7 @@ const VECTORS = [
   },
 ];
 
-describe('ML-KEM-1024 NIST FIPS 203 Known Answer Tests', () => {
+describe('ML-KEM-1024 upstream known-answer samples (five records)', () => {
   describe('deriveKeyPair: keygen KAT vectors', () => {
     it('should produce the expected pk and sk for each seed', async () => {
       const kem = await createMlKem1024();

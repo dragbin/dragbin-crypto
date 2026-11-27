@@ -29,12 +29,11 @@ describe('Integration Tests', () => {
     expect(decryptedFile).toEqual(originalFile);
   });
 
-  it('should handle 1 KB file', async () => {
+  it.each([1023, 1024, 1025, 2048, 2049])('preserves every byte across chunk boundaries (%i bytes)', async (size) => {
     const { publicKey, privateKey } = await generateKeyPair();
     const password = 'testPassword123';
 
-    const originalFile = new Uint8Array(1024);
-    crypto.getRandomValues(originalFile);
+    const originalFile = Uint8Array.from({ length: size }, (_, i) => (i * 31 + 7) & 0xff);
 
     const { encryptedPrivateKey, salt, iv } = await encryptPrivateKey(privateKey, password);
     const { encryptedData } = await encryptFile(originalFile, publicKey);
@@ -105,7 +104,7 @@ describe('Integration Tests', () => {
     expect(decryptedFile).toEqual(originalFile);
   });
 
-  it('should verify ciphertext does not leak plaintext bytes and survives byte-level tamper detection', async () => {
+  it('omits a sampled plaintext pattern and rejects selected ciphertext mutations', async () => {
     const { publicKey, privateKey } = await generateKeyPair();
     const password = 'tamperTestPassword123';
 
@@ -117,8 +116,8 @@ describe('Integration Tests', () => {
     const { encryptedPrivateKey, salt, iv } = await encryptPrivateKey(privateKey, password);
     const { encryptedData } = await encryptFile(original, publicKey);
 
-    // Sanity: ciphertext payload (after the 10 KB metadata header) must not
-    // contain any 32-byte slice of the plaintext verbatim.
+    // Regression smoke check only: sampled plaintext absence cannot prove
+    // confidentiality. The repeated pattern intentionally has one 32-byte sample.
     const METADATA_SIZE = 10 * 1024;
     const body = encryptedData.subarray(METADATA_SIZE);
     function bodyContains(needle: Uint8Array): boolean {
@@ -139,17 +138,15 @@ describe('Integration Tests', () => {
     const decrypted = await decryptFile(encryptedData, password, encryptedPrivateKey, salt, iv);
     expect(decrypted).toEqual(original);
 
-    // Flipping a single bit anywhere in an encrypted chunk must cause the
-    // AES-GCM authentication tag to reject the file. This proves we have real
-    // authenticated encryption, not just obfuscation.
+    // A selected payload mutation must fail authentication.
     const tampered = new Uint8Array(encryptedData);
     tampered[METADATA_SIZE + 100] ^= 0x01;
     await expect(
       decryptFile(tampered, password, encryptedPrivateKey, salt, iv),
     ).rejects.toThrow();
 
-    // Flipping a byte inside the metadata header must also cause failure
-    // (the JSON either fails to parse or the embedded KEM ciphertext fails decap).
+    // This selected header mutation must be rejected. It does not establish
+    // authentication of every header byte (for example, unused padding).
     const tamperedMeta = new Uint8Array(encryptedData);
     tamperedMeta[200] ^= 0xff;
     await expect(
@@ -157,9 +154,10 @@ describe('Integration Tests', () => {
     ).rejects.toThrow();
   });
 
-  it('should verify private key can be decrypted and used', async () => {
+  it('rotates the wrapping password without re-encrypting stored files', async () => {
     const { publicKey, privateKey } = await generateKeyPair();
     const password = 'testPassword123';
+    const newPassword = 'differentPassword456';
 
     // Encrypt private key
     const { encryptedPrivateKey, salt, iv } = await encryptPrivateKey(privateKey, password);
@@ -176,18 +174,23 @@ describe('Integration Tests', () => {
     const originalFile = new Uint8Array([1, 2, 3]);
     const { encryptedData } = await encryptFile(originalFile, publicKey);
 
-    // Re-encrypt the decrypted private key for use in decryptFile
+    // Rewrap the same private key under a genuinely different password.
     const { encryptedPrivateKey: reEncryptedKey, salt: newSalt, iv: newIv } =
-      await encryptPrivateKey(decryptedPrivateKey, password);
+      await encryptPrivateKey(decryptedPrivateKey, newPassword);
 
     const decryptedFile = await decryptFile(
       encryptedData,
-      password,
+      newPassword,
       reEncryptedKey,
       newSalt,
       newIv,
     );
 
     expect(decryptedFile).toEqual(originalFile);
+    await expect(decryptPrivateKey(reEncryptedKey, password, newSalt, newIv)).rejects.toThrow();
+
+    // Rotation does not revoke copies of the previous envelope. Deleting old
+    // server records is an integration responsibility outside this package.
+    expect(await decryptPrivateKey(encryptedPrivateKey, password, salt, iv)).toEqual(privateKey);
   });
 });

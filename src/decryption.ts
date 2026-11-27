@@ -5,6 +5,7 @@
 import { decryptWithKyber } from './kyber.js';
 import { deriveKeyFromPassword } from './keyDerivation.js';
 import { base64ToBytes, bytesToNumber, concatUint8Arrays, chunkAAD } from './utils.js';
+import type { DecryptOptions } from './types.js';
 
 /**
  * Fixed size for metadata header (10 KB)
@@ -82,6 +83,7 @@ export async function decryptPrivateKey(
  * @param encryptedPrivateKey - Encrypted Kyber private key
  * @param salt - Salt for password key derivation (16 bytes)
  * @param iv - IV for private key decryption (12 bytes)
+ * @param options - Explicit legacy-format opt-in; defaults to authenticated format 1.1 only
  * @returns Decrypted file data
  *
  * @example
@@ -107,6 +109,7 @@ export async function decryptFile(
   encryptedPrivateKey: Uint8Array,
   salt: Uint8Array,
   iv: Uint8Array,
+  options: DecryptOptions = {},
 ): Promise<Uint8Array> {
   if (encryptedData.length < METADATA_SIZE) {
     throw new Error('Invalid encrypted file: too small');
@@ -119,18 +122,30 @@ export async function decryptFile(
     metadataEnd = metadataBuffer.length;
   }
 
-  const metadataString = new TextDecoder().decode(metadataBuffer.subarray(0, metadataEnd));
-  const metadata: FileMetadata = JSON.parse(metadataString);
-
-  if (!metadata.kyberEncryptedSessionKey) {
+  const metadataString = new TextDecoder('utf-8', { fatal: true }).decode(metadataBuffer.subarray(0, metadataEnd));
+  const parsed: unknown = JSON.parse(metadataString);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid metadata: expected an object');
+  }
+  const metadata = parsed as Partial<FileMetadata>;
+  if (typeof metadata.kyberEncryptedSessionKey !== 'string' || !metadata.kyberEncryptedSessionKey) {
     throw new Error('Invalid metadata: missing kyberEncryptedSessionKey');
+  }
+  if (metadata.version !== '1.1' && metadata.version !== '1.0') {
+    throw new Error('Unsupported encrypted file version');
+  }
+  if (metadata.version === '1.0' && options.allowLegacy !== true) {
+    throw new Error('Legacy file format requires explicit allowLegacy opt-in');
+  }
+  const kyberEncryptedSessionKey = base64ToBytes(metadata.kyberEncryptedSessionKey);
+  if (kyberEncryptedSessionKey.length !== 1568) {
+    throw new Error('Invalid metadata: ML-KEM ciphertext must be 1568 bytes');
   }
 
   // Step 2: Decrypt Kyber private key
   const privateKey = await decryptPrivateKey(encryptedPrivateKey, password, salt, iv);
 
   // Step 3: Decrypt session key
-  const kyberEncryptedSessionKey = base64ToBytes(metadata.kyberEncryptedSessionKey);
   const rawSessionKey = await decryptWithKyber(kyberEncryptedSessionKey, privateKey);
 
   // Import session key for AES-GCM
@@ -143,10 +158,9 @@ export async function decryptFile(
   );
 
   // Step 4: Decrypt file chunks
-  // Format 1.1 authenticates each chunk's index and final flag. Anything else
-  // is treated as legacy 1.0 (no additional data) so existing files still
-  // decrypt. Rewriting a 1.1 header to 1.0 cannot strip the protection: the
-  // tags were computed over the additional data and fail without it.
+  // Format 1.1 authenticates each chunk's index and final flag. Legacy 1.0
+  // requires explicit opt-in: its header alone cannot distinguish a genuine
+  // empty file from a downgraded 1.1 file with every chunk removed.
   const authenticated = metadata.version === '1.1';
   const decryptedChunks: Uint8Array[] = [];
   let offset = METADATA_SIZE;
@@ -164,6 +178,10 @@ export async function decryptFile(
     }
     const chunkLength = bytesToNumber(encryptedData.subarray(offset, offset + 4));
     offset += 4;
+
+    if (chunkLength < 16) {
+      throw new Error('Invalid encrypted file: chunk is shorter than the authentication tag');
+    }
 
     if (offset + chunkLength > encryptedData.length) {
       throw new Error('Invalid encrypted file: incomplete chunk');

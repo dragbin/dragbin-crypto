@@ -54,6 +54,22 @@ describe('Private Key Decryption', () => {
       decryptPrivateKey(encryptedPrivateKey, password, salt, wrongIv),
     ).rejects.toThrow();
   });
+
+  it('rejects changed, truncated, and extended private-key envelopes', async () => {
+    const { privateKey } = await generateKeyPair();
+    const password = 'envelope-integrity';
+    const { encryptedPrivateKey, salt, iv } = await encryptPrivateKey(privateKey, password);
+    const changedCiphertext = encryptedPrivateKey.slice();
+    changedCiphertext[0] ^= 1;
+    const changedTag = encryptedPrivateKey.slice();
+    changedTag[changedTag.length - 1] ^= 1;
+    const extended = new Uint8Array(encryptedPrivateKey.length + 1);
+    extended.set(encryptedPrivateKey);
+
+    for (const corrupted of [changedCiphertext, changedTag, encryptedPrivateKey.subarray(0, -1), extended]) {
+      await expect(decryptPrivateKey(corrupted, password, salt, iv)).rejects.toThrow();
+    }
+  });
 });
 
 describe('File Decryption', () => {

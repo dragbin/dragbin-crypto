@@ -13,14 +13,18 @@ describe('File Encryption', () => {
 
     // Kyber encrypted session key should exist
     expect(kyberEncryptedSessionKey).toBeInstanceOf(Uint8Array);
-    expect(kyberEncryptedSessionKey.length).toBeGreaterThan(0);
+    expect(kyberEncryptedSessionKey.length).toBe(1568);
 
     // First 10KB should be metadata
     const metadataSize = 10 * 1024;
     const metadata = new TextDecoder().decode(
       encryptedData.subarray(0, encryptedData.indexOf(0)),
     );
-    expect(() => JSON.parse(metadata)).not.toThrow();
+    const parsed = JSON.parse(metadata);
+    expect(parsed.version).toBe('1.1');
+    expect(new Uint8Array(Buffer.from(parsed.kyberEncryptedSessionKey, 'base64')))
+      .toEqual(kyberEncryptedSessionKey);
+    expect(encryptedData.length).toBe(metadataSize + 12 + 4 + fileData.length + 16);
   });
 
   it('should encrypt a medium-sized file', async () => {
@@ -55,7 +59,7 @@ describe('Private Key Encryption', () => {
     const { encryptedPrivateKey, salt, iv } = await encryptPrivateKey(privateKey, password);
 
     expect(encryptedPrivateKey).toBeInstanceOf(Uint8Array);
-    expect(encryptedPrivateKey.length).toBeGreaterThan(0);
+    expect(encryptedPrivateKey.length).toBe(privateKey.length + 16);
     expect(salt).toBeInstanceOf(Uint8Array);
     expect(salt.length).toBe(16);
     expect(iv).toBeInstanceOf(Uint8Array);

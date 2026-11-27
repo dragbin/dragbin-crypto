@@ -40,7 +40,7 @@
  */
 
 // Export types
-export type { KyberKeyPair, EncryptedFile, DerivedKey, EncryptedPrivateKey } from './types.js';
+export type { KyberKeyPair, EncryptedFile, DerivedKey, EncryptedPrivateKey, DecryptOptions } from './types.js';
 
 // Export key generation
 export { generateKyberKeyPair as generateKeyPair } from './kyber.js';

@@ -39,7 +39,9 @@ export async function hashPassword(
     throw new Error('Salt must be exactly 16 bytes');
   }
 
-  // Convert salt to hex (required by hash-wasm)
+  // Legacy compatibility: hash-wasm interprets this hex string as UTF-8 salt
+  // bytes. Passing the raw 16 bytes instead would derive a different key and
+  // make existing password-protected keys unreadable.
   const saltHex = bytesToHex(salt);
 
   // Hash with Argon2id

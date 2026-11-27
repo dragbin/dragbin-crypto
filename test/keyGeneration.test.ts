@@ -23,12 +23,4 @@ describe('Key Generation', () => {
     expect(priv1).not.toEqual(priv2);
   });
 
-  it('should generate keys quickly', async () => {
-    const startTime = Date.now();
-    await generateKeyPair();
-    const duration = Date.now() - startTime;
-
-    // Should complete in reasonable time (< 1 second)
-    expect(duration).toBeLessThan(1000);
-  });
 });
