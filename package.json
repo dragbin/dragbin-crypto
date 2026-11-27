@@ -1,7 +1,7 @@
 {
   "name": "@dragbin/crypto",
   "version": "1.0.0",
-  "description": "Zero-dependency encryption library using Kyber post-quantum cryptography and Argon2id password hashing",
+  "description": "Zero-dependency post-quantum file encryption for Node.js and the browser — ML-KEM-1024 (FIPS 203) + Argon2id + AES-GCM-256.",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -16,40 +16,62 @@
     "dist",
     "README.md",
     "LICENSE",
-    "THIRD_PARTY_LICENSES"
+    "THIRD_PARTY_LICENSES",
+    "docs"
   ],
   "scripts": {
-    "build": "tsc && rollup -c",
+    "build": "node scripts/build.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm run verify && npm run test:browser:all",
+    "test:types": "tsc -p tsconfig.test.json",
+    "test:package": "node scripts/package-smoke.mjs",
+    "test:browser": "playwright test --project=chromium",
+    "test:browser:all": "playwright test",
+    "verify": "npm test && npm run test:types && npm run test:package",
+    "pretest:package": "npm run build",
+    "pretest:browser": "npm run build",
+    "pretest:browser:all": "npm run build"
   },
   "keywords": [
     "encryption",
-    "kyber",
-    "argon2",
     "post-quantum",
+    "post-quantum-cryptography",
+    "ml-kem",
+    "mlkem",
+    "kyber",
+    "crystals-kyber",
+    "fips-203",
+    "argon2",
+    "argon2id",
+    "aes-gcm",
+    "aes-256",
     "cryptography",
     "file-encryption",
-    "zero-knowledge"
+    "end-to-end-encryption",
+    "zero-knowledge",
+    "webcrypto",
+    "typescript"
   ],
   "author": "Dragbin",
   "license": "MIT",
+  "homepage": "https://www.dragbin.com/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dragbin/dragbin-crypto"
+    "url": "git+https://github.com/dragbin/dragbin-crypto.git"
+  },
+  "bugs": {
+    "url": "https://github.com/dragbin/dragbin-crypto/issues"
   },
   "devDependencies": {
-    "@rollup/plugin-commonjs": "^28.0.2",
-    "@rollup/plugin-node-resolve": "^15.3.0",
-    "@rollup/plugin-typescript": "^12.1.2",
+    "@noble/post-quantum": "0.7.1",
+    "@playwright/test": "1.58.2",
     "@types/node": "^22.10.5",
-    "rollup": "^4.30.1",
-    "tslib": "^2.8.1",
+    "rollup": "4.66.0",
     "typescript": "^5.7.3",
-    "vitest": "^2.1.8"
+    "vitest": "5.0.5"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.12.0"
   }
 }

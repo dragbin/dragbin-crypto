@@ -8,6 +8,8 @@ dist/
 
 # Tests
 coverage/
+test-results/
+playwright-report/
 
 # IDEs
 .vscode/
@@ -34,3 +36,6 @@ yarn-error.log*
 crystals-kyber-js/
 debug_all5.mts
 REWRITE_PLAN.md
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
