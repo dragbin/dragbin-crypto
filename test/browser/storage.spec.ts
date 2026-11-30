@@ -3,6 +3,40 @@ import { test, expect } from '@playwright/test';
 // Exercise the built artifact in Node too; no source-code runtime import.
 const library = require('../../dist/index.js') as typeof import('../../src/index.js');
 
+test('streaming browser ciphertext interoperates with Node and rejects incomplete files', async ({ page }) => {
+  await page.goto('/');
+  const wire = await page.evaluate(async () => {
+    const moduleUrl = '/crypto.mjs';
+    const cryptoModule = await import(moduleUrl);
+    const { publicKey, privateKey } = await cryptoModule.generateKeyPair();
+    const password = 'stream-browser-password';
+    const envelope = await cryptoModule.encryptPrivateKey(privateKey, password);
+    const original = Uint8Array.from({ length: 2049 }, (_, i) => i & 255);
+    const stream = (bytes: Uint8Array) => new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(bytes); controller.close(); },
+    });
+    const { encryptedStream } = await cryptoModule.encryptFileStream(stream(original), publicKey);
+    const encrypted = new Uint8Array(await new Response(encryptedStream).arrayBuffer());
+    const read = async (bytes: Uint8Array) => {
+      const plaintext = await cryptoModule.decryptFileStream(stream(bytes), password,
+        envelope.encryptedPrivateKey, envelope.salt, envelope.iv);
+      return new Uint8Array(await new Response(plaintext).arrayBuffer());
+    };
+    const recovered = await read(encrypted);
+    let truncatedRejected = false;
+    try { await read(encrypted.subarray(0, -1)); } catch { truncatedRejected = true; }
+    return { original: Array.from(original), recovered: Array.from(recovered), truncatedRejected,
+      encrypted: Array.from(encrypted), password,
+      envelope: Array.from(envelope.encryptedPrivateKey as Uint8Array),
+      salt: Array.from(envelope.salt as Uint8Array), iv: Array.from(envelope.iv as Uint8Array) };
+  });
+  expect(wire.recovered).toEqual(wire.original);
+  expect(wire.truncatedRejected).toBe(true);
+  const plaintext = await library.decryptFile(new Uint8Array(wire.encrypted), wire.password,
+    new Uint8Array(wire.envelope), new Uint8Array(wire.salt), new Uint8Array(wire.iv));
+  expect(Array.from(plaintext)).toEqual(wire.original);
+});
+
 test('browser upload/download survives reload, authenticates data, rotates password, and decrypts in Node', async ({ page, request }) => {
   await page.goto('/');
   const wire = await page.evaluate(async () => {

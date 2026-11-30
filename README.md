@@ -107,6 +107,44 @@ The default accepts authenticated format 1.1 only. For a record independently kn
 
 **Returns:** `Uint8Array` — Original file data
 
+### Streaming files
+
+`encryptFileStream(source, publicKey)` returns `{ encryptedStream, kyberEncryptedSessionKey }`.
+`decryptFileStream(source, password, encryptedPrivateKey, salt, iv, options?)`
+returns a `ReadableStream<Uint8Array>`. Both functions return promises. Streams use
+standard Web Streams in Node and browsers, preserve the existing format 1.1,
+and interoperate with the buffered APIs.
+
+```typescript
+const { encryptedStream } = await encryptFileStream(file.stream(), publicKey);
+await encryptedStream.pipeTo(encryptedSink);
+
+const plaintextStream = await decryptFileStream(download.body!, password,
+  encryptedPrivateKey, salt, iv);
+await plaintextStream.pipeTo(temporarySink);
+// Only now commit/rename the temporary output as a complete file.
+```
+
+Provide trusted sink instances appropriate to your application. On rejection,
+discard temporary output. Decryption emits independently authenticated chunks;
+an early chunk does not establish file completeness. `pipeTo` must resolve after
+successful EOF. Cancellation or an error is not successful completion. Format
+1.0 still needs explicit `{ allowLegacy: true }` and cannot authenticate order or
+completeness. The buffered `decryptFile` still returns nothing until all chunks
+pass.
+
+Streams use pull-based backpressure and cancel/release their upstream reader on
+errors or cancellation. Input chunks are copied when read and must use ordinary,
+fixed `ArrayBuffer` storage. Memory scales with one incoming source chunk plus
+small record buffers; choose bounded upstream chunks for bounded memory. Future
+queued input is not snapshotted when the function is called. Stream parsing
+accepts the historical writer's maximum 1024-byte plaintext records (1040-byte
+ciphertext); buffered readers retain their prior record-size acceptance. Format
+1.1 indices are limited to `0xffffffff` (at most 2^32 records, roughly 4 TiB at
+1024 bytes/record). These are format limits, not measured throughput claims.
+
+See [format compatibility policy](docs/COMPATIBILITY.md).
+
 ### Private Key Protection
 
 #### `encryptPrivateKey(privateKey, password)`
@@ -298,7 +336,7 @@ Argon2id won the Password Hashing Competition and is memory-hard: it requires 64
 
 ### Is there a file size limit?
 
-Yes: practical limits depend on available memory and typed-array limits. Both APIs accept whole `Uint8Array` values and buffer chunks plus the final result. Memory grows with file size; this is not a streaming API. Chunk authentication detects ordering and completion changes in format 1.1.
+Buffered APIs remain limited by memory and typed-array sizes. Use `encryptFileStream` / `decryptFileStream` for incremental I/O; their memory use depends on upstream chunk size rather than total file size. Format 1.1 chunk indices remain bounded to 32 bits, and successful EOF is required to establish completeness.
 
 ### Is this library audited?
 

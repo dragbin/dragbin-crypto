@@ -30,6 +30,13 @@ try {
     assert.deepEqual(decrypted, original);
     await assert.rejects(library.decryptFile(encryptedData, 'wrong-password',
       envelope.encryptedPrivateKey, envelope.salt, envelope.iv));
+    const source = new ReadableStream({ start(controller) { controller.enqueue(original); controller.close(); } });
+    const streamed = await library.encryptFileStream(source, publicKey);
+    const recovered = await library.decryptFileStream(streamed.encryptedStream, 'package-consumer-password',
+      envelope.encryptedPrivateKey, envelope.salt, envelope.iv);
+    const parts = [];
+    await recovered.pipeTo(new WritableStream({ write(chunk) { parts.push(chunk); } }));
+    assert.deepEqual(Buffer.concat(parts), Buffer.from(original));
   `;
   await writeFile(join(directory, 'consumer.mjs'), `import assert from 'node:assert/strict';
     import * as library from '@dragbin/crypto'; ${scenario}`);
@@ -39,10 +46,12 @@ try {
   run(process.execPath, ['consumer.mjs']);
   run(process.execPath, ['consumer.cjs']);
 
-  const typedConsumer = `import { generateKeyPair, decryptFile, type DecryptOptions } from '@dragbin/crypto';
+  const typedConsumer = `import { generateKeyPair, decryptFile, encryptFileStream, decryptFileStream, type EncryptedFileStream, type DecryptOptions } from '@dragbin/crypto';
     const options: DecryptOptions = { allowLegacy: true };
     const pair = generateKeyPair();
-    void [pair, decryptFile, options];\n`;
+    const encrypted: Promise<EncryptedFileStream> = encryptFileStream(new ReadableStream<Uint8Array>(), new Uint8Array());
+    const decrypted: Promise<ReadableStream<Uint8Array>> = decryptFileStream(new ReadableStream<Uint8Array>(), 'password', new Uint8Array(), new Uint8Array(), new Uint8Array(), options);
+    void [pair, decryptFile, options, encrypted, decrypted];\n`;
   await writeFile(join(directory, 'consumer.mts'), typedConsumer);
   await writeFile(join(directory, 'consumer.cts'), typedConsumer);
   run(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict',
