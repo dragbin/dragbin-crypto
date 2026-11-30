@@ -22,6 +22,12 @@ export interface EncryptedFile {
   kyberEncryptedSessionKey: Uint8Array;
 }
 
+/** Incremental encryption result; consume encryptedStream to successful EOF. */
+export interface EncryptedFileStream {
+  encryptedStream: ReadableStream<Uint8Array>;
+  kyberEncryptedSessionKey: Uint8Array;
+}
+
 /**
  * Result of deriving a key from password
  */

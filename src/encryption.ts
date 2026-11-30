@@ -2,41 +2,10 @@
  * File encryption using Kyber + AES-GCM
  */
 
-import { generateKyberKeyPair, kyberEncapsulate } from './kyber.js';
 import { deriveKeyFromPassword } from './keyDerivation.js';
-import {
-  generateSalt,
-  generateIV,
-  concatUint8Arrays,
-  numberToBytes,
-  bytesToBase64,
-  chunkAAD,
-} from './utils.js';
-import type { EncryptedFile, EncryptedPrivateKey, KyberKeyPair } from './types.js';
-
-/**
- * Fixed size for metadata header (10 KB)
- */
-const METADATA_SIZE = 10 * 1024;
-
-/**
- * Chunk size for file encryption (1 KB)
- * Each chunk is encrypted separately with its own IV
- */
-const CHUNK_SIZE = 1024;
-
-/**
- * Generate a random AES-GCM session key
- * @returns 32-byte session key
- * @internal
- */
-async function generateSessionKey(): Promise<CryptoKey> {
-  return await crypto.subtle.generateKey(
-    { name: 'AES-GCM', length: 256 },
-    true, // extractable
-    ['encrypt', 'decrypt'],
-  );
-}
+import { generateIV, concatUint8Arrays } from './utils.js';
+import { CHUNK_SIZE, createFileEncryption, sealFileChunk } from './fileFormat.js';
+import type { EncryptedFile, EncryptedPrivateKey } from './types.js';
 
 /**
  * Encrypt a file using Kyber public key encryption
@@ -66,74 +35,16 @@ export async function encryptFile(
   file: Uint8Array,
   publicKey: Uint8Array,
 ): Promise<EncryptedFile> {
-  // Use Kyber KEM to generate session key and ciphertext
-  const { ciphertext: kyberEncryptedSessionKey, secret: rawSessionKey } = await kyberEncapsulate(publicKey);
-
-  // Import the Kyber-generated secret as AES-GCM session key
-  const sessionKey = await crypto.subtle.importKey(
-    'raw',
-    new Uint8Array(rawSessionKey),
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt'],
-  );
-
-  // Create metadata
-  const metadata = {
-    kyberEncryptedSessionKey: bytesToBase64(kyberEncryptedSessionKey),
-    version: '1.1', // 1.1: chunks authenticate their index + final flag (see chunkAAD)
-  };
-
-  const metadataString = JSON.stringify(metadata);
-  const metadataBytes = new TextEncoder().encode(metadataString);
-
-  // Pad metadata to fixed size (10 KB)
-  const paddedMetadata = new Uint8Array(METADATA_SIZE);
-  paddedMetadata.set(metadataBytes);
-
-  // Encrypt file in chunks
-  const encryptedChunks: Uint8Array[] = [];
+  const { key, metadata, kyberEncryptedSessionKey } = await createFileEncryption(publicKey);
+  const encryptedChunks: Uint8Array[] = [metadata];
   let offset = 0;
   let index = 0;
-
-  // do-while: an empty file still emits one (empty) final chunk, so a file
-  // with every chunk stripped is distinguishable from a genuinely empty one.
   do {
-    // Get chunk
-    const chunkEnd = Math.min(offset + CHUNK_SIZE, file.length);
-    const chunk = file.subarray(offset, chunkEnd);
-
-    // Generate random IV
-    const iv = generateIV();
-
-    // Encrypt chunk, authenticating its position and whether it is the last
-    const encryptedChunk = await crypto.subtle.encrypt(
-      {
-        name: 'AES-GCM',
-        iv: iv as any,
-        additionalData: chunkAAD(index++, chunkEnd === file.length) as any,
-      },
-      sessionKey,
-      chunk as any,
-    );
-
-    // Format: [IV (12 bytes)][Length (4 bytes)][Encrypted data]
-    const encryptedChunkBytes = new Uint8Array(encryptedChunk);
-    const lengthBytes = numberToBytes(encryptedChunkBytes.length);
-
-    const formattedChunk = concatUint8Arrays([iv, lengthBytes, encryptedChunkBytes]);
-    encryptedChunks.push(formattedChunk);
-
-    offset = chunkEnd;
+    const end = Math.min(offset + CHUNK_SIZE, file.length);
+    encryptedChunks.push(await sealFileChunk(key, file.subarray(offset, end), index++, end === file.length));
+    offset = end;
   } while (offset < file.length);
-
-  // Combine metadata + encrypted chunks
-  const encryptedData = concatUint8Arrays([paddedMetadata, ...encryptedChunks]);
-
-  return {
-    encryptedData,
-    kyberEncryptedSessionKey,
-  };
+  return { encryptedData: concatUint8Arrays(encryptedChunks), kyberEncryptedSessionKey };
 }
 
 /**

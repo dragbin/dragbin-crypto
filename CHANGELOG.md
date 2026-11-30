@@ -9,6 +9,14 @@ Entries are ordered newest-first within each release.
 
 ## [Unreleased]
 
+### Added
+
+- Web Streams encryption/decryption with backpressure, cancellation, authenticated
+  completion, and unchanged format 1.1 bytes. Historical format 1.0 streaming
+  reads require explicit opt-in. Existing buffered APIs remain compatible.
+- Streaming checks against frozen historical fixtures, bidirectional buffered
+  interoperability, malformed input, cancellation, and package exports.
+
 ### Breaking changes
 
 - `decryptFile` now accepts optional `DecryptOptions` as its sixth argument and rejects legacy format 1.0 by default. Use `{ allowLegacy: true }` only for independently known legacy records. Never retry automatically or infer this policy from the file header.
